@@ -1,0 +1,864 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>Master Mathler - LG</title>
+    <meta name="description" content="Master Mathler - The ultimate math puzzle game. Guess the equation, build your streak, and become a math master.">
+    <meta name="theme-color" content="#1f2937">
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    
+    <!-- Babel for in-browser JSX compilation -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <!-- Import Map for React and GenAI -->
+    <script type="importmap">
+    {
+      "imports": {
+        "react": "https://esm.sh/react@18.2.0",
+        "react-dom/client": "https://esm.sh/react-dom@18.2.0/client",
+        "@google/genai": "https://esm.run/@google/genai"
+      }
+    }
+    </script>
+
+    <style>
+      body {
+        font-family: 'Inter', sans-serif;
+        background-color: var(--color-background);
+        color: var(--color-text);
+        transition: background-color 0.3s, color 0.3s;
+        overscroll-behavior-y: none;
+        margin: 0;
+      }
+
+      /* CSS Variables */
+      :root,
+      [data-theme="dark"] {
+        --color-background: #111827;
+        --color-text: #f9fafb;
+        --color-text-muted: #9ca3af;
+        --color-primary: #4f46e5;
+        --color-primary-hover: #4338ca;
+        --color-surface: #374151;
+        --color-surface-hover: #4b5563;
+        --color-border: #4b5563;
+        --color-border-typing: #6b7280;
+        --color-tile-correct: #16a34a;
+        --color-tile-present: #ca8a04;
+        --color-tile-absent: #374151;
+        --color-key-default-bg: #6b7280;
+        --color-key-default-bg-hover: #7b8290;
+        --color-toast-bg: #1f2937;
+        --color-modal-bg: #1f2937;
+        --color-cyan: #22d3ee;
+        --color-green-win: #4ade80;
+        --color-red-loss: #f87171;
+      }
+
+      [data-theme="light"] {
+        --color-background: #f9fafb;
+        --color-text: #1f2937;
+        --color-text-muted: #6b7280;
+        --color-primary: #4f46e5;
+        --color-primary-hover: #4338ca;
+        --color-surface: #e5e7eb;
+        --color-surface-hover: #d1d5db;
+        --color-border: #d1d5db;
+        --color-border-typing: #9ca3af;
+        --color-tile-correct: #22c55e;
+        --color-tile-present: #eab308;
+        --color-tile-absent: #9ca3af;
+        --color-key-default-bg: #d1d5db;
+        --color-key-default-bg-hover: #bec4cd;
+        --color-toast-bg: #374151;
+        --color-modal-bg: #ffffff;
+        --color-cyan: #0891b2;
+        --color-green-win: #16a34a;
+        --color-red-loss: #dc2626;
+      }
+
+      [data-theme="forest"] {
+        --color-background: #2a3d33;
+        --color-text: #f0e6d2;
+        --color-text-muted: #a3957b;
+        --color-primary: #7e8d6a;
+        --color-primary-hover: #6a7859;
+        --color-surface: #4d5d53;
+        --color-surface-hover: #5e6f64;
+        --color-border: #4d5d53;
+        --color-border-typing: #7a8a7f;
+        --color-tile-correct: #558e6b;
+        --color-tile-present: #c2a34f;
+        --color-tile-absent: #4a4a3a;
+        --color-key-default-bg: #6b7d6a;
+        --color-key-default-bg-hover: #80967f;
+        --color-toast-bg: #3c4d43;
+        --color-modal-bg: #3c4d43;
+        --color-cyan: #8bc34a;
+        --color-green-win: #a5d6a7;
+        --color-red-loss: #ef9a9a;
+      }
+
+      @keyframes float {
+        0%, 100% { transform: translateY(0) translateX(0); }
+        50% { transform: translateY(-20px) translateX(10px); }
+      }
+      
+      @keyframes flipIn {
+        0% { transform: rotateX(0); }
+        50% { transform: rotateX(90deg); }
+        100% { transform: rotateX(0); }
+      }
+      
+      .animate-flip-in {
+        animation: flipIn 0.5s ease-in-out;
+      }
+
+      .animate-fade-in {
+          animation: fadeIn 0.3s ease-out;
+      }
+      @keyframes fadeIn {
+          from { opacity: 0; transform: translateY(10px); }
+          to { opacity: 1; transform: translateY(0); }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+
+    <script>
+        // Mock process.env for safe failure
+        window.process = {
+            env: {
+                API_KEY: 'MOCK_KEY_STANDALONE_MODE' 
+            }
+        };
+    </script>
+
+    <script type="text/babel" data-type="module" data-presets="react,typescript">
+      import React, { useState, useEffect, useCallback, useMemo } from 'react';
+      import { createRoot } from 'react-dom/client';
+      import { GoogleGenAI, Type } from "@google/genai";
+
+      // --- CONSTANTS ---
+      const DEFAULT_MAX_GUESSES = 6;
+      const KEYBOARD_LAYOUT = [
+        ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'],
+        ['+', '-', '*', '/', '.'],
+        ['Enter', 'Backspace'],
+      ];
+
+      const themes = [
+        { id: 'dark', name: 'Dark' },
+        { id: 'light', name: 'Light' },
+        { id: 'forest', name: 'Forest' },
+      ];
+
+      // --- SERVICES: EQUATION GENERATION ---
+      const fallbackEquations = {
+        5: [
+          { formula: '10+20', result: 30 },
+          { formula: '5*5-5', result: 20 },
+          { formula: '9*3+3', result: 30 }
+        ],
+        6: [
+          { formula: '7*8-10', result: 46 },
+          { formula: '99-9*9', result: 18 },
+          { formula: '10+5*2', result: 20 }
+        ],
+        7: [
+          { formula: '10*5+15', result: 65 },
+          { formula: '100/2-5', result: 45 },
+          { formula: '11*5+10', result: 65 }
+        ],
+        8: [
+          { formula: '20*5-100', result: 0 },
+          { formula: '12*12-44', result: 100 },
+          { formula: '100/10+5', result: 15 }
+        ],
+      };
+
+      const generateFallbackEquation = (length) => {
+          // Use cache occasionally for variety if length is standard
+          if (Math.random() > 0.7 && fallbackEquations[length]) {
+              const list = fallbackEquations[length];
+              return list[Math.floor(Math.random() * list.length)];
+          }
+
+          const ops = ['+', '-', '*'];
+          // Try up to 100 times to generate a valid random equation
+          for (let k = 0; k < 100; k++) {
+              try {
+                  // Decide complexity based on length
+                  // Length 3-4: 1 op. Length 5+: 1 or 2 ops. Length 8+: 1, 2 or 3 ops.
+                  let numOperators = 1;
+                  if (length >= 5 && Math.random() > 0.5) numOperators = 2;
+                  if (length >= 8 && Math.random() > 0.5) numOperators = 3;
+
+                  // Ensure minimum length sufficiency: N numbers + (N-1) ops >= length is NOT the check.
+                  // Check: (numOperators + 1) * 1 (digit) + numOperators >= length? No, min length is numbers + ops.
+                  // Min length for K ops is K+1 digits + K ops = 2K+1.
+                  if (length < numOperators * 2 + 1) numOperators = Math.floor((length - 1) / 2);
+                  if (numOperators < 1) numOperators = 1;
+
+                  let availableDigits = length - numOperators; 
+                  let numbers = [];
+                  
+                  // Allocate at least 1 digit per number
+                  for (let i = 0; i <= numOperators; i++) {
+                      numbers.push(1);
+                      availableDigits--;
+                  }
+
+                  // Distribute remaining digits randomly
+                  while (availableDigits > 0) {
+                      const idx = Math.floor(Math.random() * numbers.length);
+                      numbers[idx]++;
+                      availableDigits--;
+                  }
+
+                  // Build the formula string
+                  let formula = "";
+                  for (let i = 0; i < numbers.length; i++) {
+                      let numStr = "";
+                      if (numbers[i] === 1) {
+                          numStr += Math.floor(Math.random() * 10).toString();
+                      } else {
+                          // First digit 1-9 to avoid leading zeros
+                          numStr += (Math.floor(Math.random() * 9) + 1).toString();
+                          for (let d = 1; d < numbers[i]; d++) {
+                              numStr += Math.floor(Math.random() * 10).toString();
+                          }
+                      }
+                      
+                      formula += numStr;
+                      if (i < numbers.length - 1) {
+                          formula += ops[Math.floor(Math.random() * ops.length)];
+                      }
+                  }
+
+                  // Validation
+                  // 1. Must match length exactly (logic above should ensure this, but safety first)
+                  if (formula.length !== length) continue;
+
+                  // 2. Evaluate
+                  const result = new Function(`return ${formula}`)();
+                  
+                  // 3. Check constraints: Integer, Positive, reasonable size
+                  // (We allow decimals in the app, but for random fallback gen, Integers are cleaner/safer)
+                  if (Number.isInteger(result) && result >= 0 && result < 100000) {
+                      return { formula, result };
+                  }
+              } catch (e) {
+                  // Continue to next attempt
+              }
+          }
+
+          // Fail-safe procedural generation if random attempts fail
+          let f = "1";
+          while (f.length < length) {
+              if (f.length + 2 <= length) f += "+1";
+              else f = f.slice(0, -1) + "10";
+          }
+          // Final safety clamp
+          if (f.length > length) f = f.substring(0, length);
+          
+          try {
+             return { formula: f, result: new Function(`return ${f}`)() };
+          } catch {
+             return { formula: "1+1", result: 2 };
+          }
+      };
+
+      // Initialize AI Client
+      const ai = new GoogleGenAI({ apiKey: window.process.env.API_KEY });
+
+      const getNewEquation = async (length) => {
+        try {
+          // In standalone mode with MOCK_KEY, this call will fail or be invalid, triggering fallback.
+          // If a real key is injected later, this works.
+          const response = await ai.models.generateContent({
+            model: 'gemini-2.5-flash',
+            contents: `Generate a valid mathematical equation with exactly ${length} characters...`,
+            config: {
+              responseMimeType: "application/json",
+              responseSchema: {
+                type: Type.OBJECT,
+                properties: {
+                  formula: { type: Type.STRING },
+                  result: { type: Type.NUMBER },
+                },
+                required: ["formula", "result"],
+              },
+              temperature: 1.0, // Higher temp for more variety
+            }
+          });
+
+          const jsonString = response.text;
+          const parsed = JSON.parse(jsonString);
+
+          if (parsed.formula && typeof parsed.result === 'number' && parsed.formula.length === length) {
+             const calculatedResult = new Function(`return ${parsed.formula}`)();
+             if (Math.abs(calculatedResult - parsed.result) < 0.001) {
+                 return { formula: parsed.formula, result: Math.round(calculatedResult) };
+             }
+          }
+          throw new Error('Invalid generation');
+
+        } catch (error) {
+          // Standard behavior for standalone file
+          return generateFallbackEquation(length);
+        }
+      };
+
+      // --- COMPONENT: MATH BACKGROUND ---
+      const SYMBOLS = ['∑', '∫', 'π', '√', '∞', '≈', '≠', '±', '÷', '×', '∂', '∆', '∇', '∀', '∃', '∈', '∉', '⊂', '⊃', '∠', '⊥', '+', '-', '=', '%', '∅', 'λ', 'θ', 'Ω', 'β', 'α'];
+      const EQUATIONS = [
+          "eⁱπ + 1 = 0", "E = mc²", "a² + b² = c²", "x = [-b ± √(b²-4ac)] / 2a",
+          "F = ma", "A = πr²", "sin²θ + cos²θ = 1", "i² = -1",
+          "∫ eˣ dx = eˣ + C", "V = ⁴⁄₃πr³", "dy/dx", "lim x→∞",
+          "P(A|B) = P(B|A)P(A)/P(B)", "∇ • E = ρ/ε₀", "iℏ∂ψ/∂t = Ĥψ",
+          "Rμν - ½Rgμν + Λgμν = 8πG/c⁴ Tμν", "∮ B•dA = 0", "x(t) = x₀ + v₀t + ½at²",
+          "e = lim(n→∞) (1 + 1/n)ⁿ", "ϕ = (1 + √5) / 2", "S = k ln Ω", "F = G(m₁m₂)/r²"
+      ];
+
+      const MathBackground = () => {
+        const items = useMemo(() => {
+          const symbolItems = Array.from({ length: 40 }).map((_, i) => ({
+              id: `sym-${i}`,
+              text: SYMBOLS[i % SYMBOLS.length],
+              left: Math.random() * 100,
+              top: Math.random() * 100,
+              fontSize: 4 + Math.random() * 6,
+              opacity: 0.01 + Math.random() * 0.04,
+              rotation: Math.random() * 360,
+              duration: 20 + Math.random() * 30,
+              delay: Math.random() * -40,
+              blur: Math.random() > 0.5 ? Math.random() * 4 : 0,
+          }));
+
+          const equationItems = Array.from({ length: 25 }).map((_, i) => ({
+              id: `eq-${i}`,
+              text: EQUATIONS[i % EQUATIONS.length],
+              left: Math.random() * 90,
+              top: Math.random() * 95,
+              fontSize: 2 + Math.random() * 3,
+              opacity: 0.02 + Math.random() * 0.04,
+              rotation: (Math.random() * 60) - 30, 
+              duration: 25 + Math.random() * 40,
+              delay: Math.random() * -40,
+              blur: Math.random() > 0.5 ? Math.random() * 2 : 0,
+          }));
+
+          const signatureItem = {
+              id: 'signature-liam-g',
+              text: "Liam G",
+              left: Math.random() * 80 + 10,
+              top: Math.random() * 80 + 10,
+              fontSize: 3 + Math.random() * 2, 
+              opacity: 0.05,
+              rotation: (Math.random() * 30) - 15,
+              duration: 45, 
+              delay: -10,
+              blur: 0.5,
+          };
+
+          return [...symbolItems, ...equationItems, signatureItem];
+        }, []);
+
+        return (
+          <div className="absolute inset-0 overflow-hidden pointer-events-none select-none z-0">
+            {items.map((item) => (
+              <div
+                key={item.id}
+                className="absolute whitespace-nowrap"
+                style={{
+                  left: `${item.left}%`,
+                  top: `${item.top}%`,
+                  animation: `float ${item.duration}s ease-in-out infinite`,
+                  animationDelay: `${item.delay}s`,
+                  opacity: item.opacity,
+                  fontSize: `${item.fontSize}rem`,
+                  color: 'var(--color-text)',
+                  fontFamily: '"Times New Roman", Times, serif',
+                  filter: `blur(${item.blur}px)`,
+                  willChange: 'transform',
+                }}
+              >
+                  <div style={{ transform: `rotate(${item.rotation}deg)` }}>
+                      {item.text}
+                  </div>
+              </div>
+            ))}
+          </div>
+        );
+      };
+
+      // --- COMPONENT: TILE ---
+      const Tile = ({ char, status, isRevealing = false, revealDelay = 0, fontSizeClass = 'text-3xl' }) => {
+        const statusClasses = {
+          empty: 'border-[var(--color-border)]',
+          typing: 'border-[var(--color-border-typing)] scale-105',
+          absent: 'bg-[var(--color-tile-absent)] border-[var(--color-tile-absent)]',
+          present: 'bg-[var(--color-tile-present)] border-[var(--color-tile-present)]',
+          correct: 'bg-[var(--color-tile-correct)] border-[var(--color-tile-correct)]',
+        };
+        const animationClass = isRevealing ? 'animate-flip-in' : '';
+        return (
+          <div
+            className={`flex-1 aspect-square max-w-[4rem] border-2 flex items-center justify-center font-bold uppercase transition-all duration-300 ${statusClasses[status]} ${animationClass} ${fontSizeClass}`}
+            style={{ animationDelay: `${revealDelay}ms` }}
+          >
+            {char}
+          </div>
+        );
+      };
+
+      // --- COMPONENT: GAME BOARD ---
+      const GameBoard = ({ guesses, currentGuess, getGuessStatuses, isRevealing, equationLength, maxGuesses }) => {
+        const emptyRows = Array(maxGuesses - guesses.length - 1).fill(null);
+        const gapClass = equationLength > 12 ? 'gap-0.5' : 'gap-2';
+        const fontSizeClass = equationLength > 14 ? 'text-xs' : equationLength > 10 ? 'text-lg' : equationLength > 8 ? 'text-xl' : 'text-3xl';
+
+        return (
+          <div className={`flex flex-col ${gapClass} w-full max-w-md px-2`}>
+            {guesses.map((guess, i) => (
+              <div key={i} className={`flex justify-center ${gapClass} w-full`}>
+                {getGuessStatuses(guess).map((status, j) => (
+                  <Tile 
+                    key={j} 
+                    char={guess[j]} 
+                    status={status} 
+                    isRevealing={isRevealing && guesses.length -1 === i}
+                    revealDelay={j * 100}
+                    fontSizeClass={fontSizeClass}
+                  />
+                ))}
+              </div>
+            ))}
+            {guesses.length < maxGuesses && (
+              <div className={`flex justify-center ${gapClass} w-full`}>
+                {Array.from({ length: equationLength }).map((_, i) => (
+                  <Tile 
+                      key={i} 
+                      char={currentGuess[i]} 
+                      status={currentGuess[i] ? 'typing' : 'empty'} 
+                      fontSizeClass={fontSizeClass}
+                  />
+                ))}
+              </div>
+            )}
+            {emptyRows.map((_, i) => (
+              <div key={i} className={`flex justify-center ${gapClass} w-full`}>
+                {Array.from({ length: equationLength }).map((_, j) => (
+                  <Tile key={j} status="empty" fontSizeClass={fontSizeClass} />
+                ))}
+              </div>
+            ))}
+          </div>
+        );
+      };
+
+      // --- COMPONENT: KEYBOARD ---
+      const Keyboard = ({ onKeyPress, statuses, isLoading }) => {
+        return (
+          <div className="flex flex-col gap-2 my-4">
+            {KEYBOARD_LAYOUT.map((row, i) => (
+              <div key={i} className="flex justify-center gap-1 sm:gap-2">
+                {row.map((key) => {
+                  const status = statuses[key];
+                  const statusClasses = {
+                    absent: 'bg-[var(--color-tile-absent)] hover:opacity-80 text-white',
+                    present: 'bg-[var(--color-tile-present)] hover:opacity-80 text-white',
+                    correct: 'bg-[var(--color-tile-correct)] hover:opacity-80 text-white',
+                  };
+                  const baseClasses = "h-12 sm:h-14 flex items-center justify-center rounded-md font-semibold cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed";
+                  const keyClasses = status ? statusClasses[status] : "bg-[var(--color-key-default-bg)] hover:bg-[var(--color-key-default-bg-hover)] text-[var(--color-text)]";
+                  const widthClass = key.length > 1 ? "px-4 flex-grow text-xs sm:text-base" : "w-8 sm:w-12 text-lg sm:text-xl";
+                  
+                  return (
+                    <button 
+                      key={key} 
+                      onClick={() => onKeyPress(key)} 
+                      disabled={isLoading}
+                      className={`${baseClasses} ${keyClasses} ${widthClass}`}
+                    >
+                      {key === 'Backspace' ? (
+                        <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2M3 12l6.414 6.414a2 2 0 002.828 0L21 12M3 12l6.414-6.414a2 2 0 012.828 0L21 12" />
+                        </svg>
+                      ) : key}
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+        );
+      };
+
+      // --- COMPONENT: SETTINGS MODAL ---
+      const SettingsModal = ({ onClose, currentTheme, onThemeChange, customColors, onCustomColorChange, maxGuesses, onMaxGuessesChange, onNewGame, deferredPrompt, onInstall, onShareStats }) => {
+          const [activeTab, setActiveTab] = useState('theme');
+          const [copySuccess, setCopySuccess] = useState('');
+          const [currentUrl, setCurrentUrl] = useState('');
+          
+          useEffect(() => { setCurrentUrl(window.location.href); }, []);
+
+          const handleColorChange = (variable, value) => {
+              onCustomColorChange({ ...customColors, [variable]: value });
+          };
+
+          const handleCopyStats = () => {
+              onShareStats();
+              setCopySuccess('stats');
+              setTimeout(() => setCopySuccess(''), 2000);
+          };
+          
+          const handleCopyUrl = () => {
+             navigator.clipboard.writeText(currentUrl).then(() => {
+                setCopySuccess('url');
+                setTimeout(() => setCopySuccess(''), 2000);
+             });
+          };
+
+          const colorCustomizationOptions = [
+            { id: '--color-background', name: 'Background' },
+            { id: '--color-text', name: 'Text' },
+            { id: '--color-tile-correct', name: 'Correct Tile' },
+            { id: '--color-tile-present', name: 'Present Tile' },
+            { id: '--color-tile-absent', name: 'Absent Tile' },
+            { id: '--color-key-default-bg', name: 'Keyboard Key' },
+          ];
+
+          return (
+            <div className="fixed inset-0 bg-black bg-opacity-70 flex items-center justify-center z-50 p-4">
+              <div className="bg-[var(--color-modal-bg)] rounded-lg shadow-xl p-6 w-full max-w-md text-[var(--color-text)] relative z-50 max-h-[90vh] overflow-y-auto">
+                <button onClick={onClose} className="absolute top-2 right-2 text-[var(--color-text-muted)] hover:text-[var(--color-text)]">✕</button>
+                <h2 className="text-2xl font-bold mb-4">Settings</h2>
+                
+                <div className="border-b border-[var(--color-border)] mb-4">
+                    <nav className="flex space-x-4">
+                        <button onClick={() => setActiveTab('theme')} className={`pb-2 font-semibold ${activeTab === 'theme' ? 'border-b-2 border-[var(--color-primary)] text-[var(--color-primary)]' : 'text-[var(--color-text-muted)]'}`}>Theme</button>
+                        <button onClick={() => setActiveTab('gameplay')} className={`pb-2 font-semibold ${activeTab === 'gameplay' ? 'border-b-2 border-[var(--color-primary)] text-[var(--color-primary)]' : 'text-[var(--color-text-muted)]'}`}>Gameplay</button>
+                        <button onClick={() => setActiveTab('share')} className={`pb-2 font-semibold ${activeTab === 'share' ? 'border-b-2 border-[var(--color-primary)] text-[var(--color-primary)]' : 'text-[var(--color-text-muted)]'}`}>App</button>
+                    </nav>
+                </div>
+
+                {activeTab === 'theme' && (
+                    <div className="space-y-4 animate-fade-in">
+                        <h3 className="text-lg font-semibold">Color Theme</h3>
+                        <div className="grid grid-cols-2 gap-2">
+                            {[...themes, { id: 'custom', name: 'Custom' }].map(t => (
+                                <button key={t.id} onClick={() => onThemeChange(t)} className={`p-2 rounded-md text-center font-semibold border-2 ${currentTheme.id === t.id ? 'border-[var(--color-primary)] text-[var(--color-primary)]' : 'border-[var(--color-border)]'}`}>
+                                    {t.name}
+                                </button>
+                            ))}
+                        </div>
+                        {currentTheme.id === 'custom' && (
+                            <div className="space-y-3 pt-4 border-t border-[var(--color-border)]">
+                                <h4 className="font-semibold">Custom Colors</h4>
+                                {colorCustomizationOptions.map(opt => (
+                                    <div key={opt.id} className="flex items-center justify-between">
+                                        <label htmlFor={opt.id} className="text-[var(--color-text-muted)]">{opt.name}</label>
+                                        <input 
+                                            type="color" 
+                                            id={opt.id}
+                                            value={customColors[opt.id] || '#000000'}
+                                            onChange={(e) => handleColorChange(opt.id, e.target.value)}
+                                            className="w-10 h-10 p-0 border-none rounded-md cursor-pointer bg-transparent"
+                                        />
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+                    </div>
+                )}
+
+                {activeTab === 'gameplay' && (
+                    <div className="space-y-4 animate-fade-in">
+                        <h3 className="text-lg font-semibold">Number of Guesses</h3>
+                        <div className="flex items-center gap-4">
+                            <input
+                                type="range" min="2" max="8"
+                                value={maxGuesses}
+                                onChange={(e) => onMaxGuessesChange(parseInt(e.target.value))}
+                                onMouseUp={() => { if(window.confirm('Start new game?')) onNewGame(); }}
+                                onTouchEnd={() => { if(window.confirm('Start new game?')) onNewGame(); }}
+                                className="w-full h-2 bg-[var(--color-surface)] rounded-lg appearance-none cursor-pointer"
+                            />
+                            <span className="font-bold text-xl w-8 text-center">{maxGuesses}</span>
+                        </div>
+                        <p className="text-sm text-[var(--color-text-muted)]">Changes will start a new game.</p>
+                    </div>
+                )}
+
+                {activeTab === 'share' && (
+                    <div className="flex flex-col items-center space-y-4 text-center animate-fade-in">
+                        <h3 className="text-lg font-semibold">Stats & Info</h3>
+                        <div className="w-full bg-[var(--color-surface)] p-4 rounded-lg border border-[var(--color-border)]">
+                            <button onClick={handleCopyStats} className={`w-full py-2 rounded-md font-bold transition-colors ${copySuccess === 'stats' ? 'bg-[var(--color-green-win)] text-white' : 'bg-[var(--color-primary)] text-white'}`}>
+                                {copySuccess === 'stats' ? 'Copied!' : 'Copy Stats'}
+                            </button>
+                        </div>
+                         <div className="w-full bg-[var(--color-surface)] p-4 rounded-lg border border-[var(--color-border)] mt-2">
+                            <p className="text-sm text-[var(--color-text-muted)] mb-2">Game Link</p>
+                            <div className="flex gap-2">
+                                <input type="text" readOnly value={currentUrl} className="flex-grow bg-[var(--color-background)] border border-[var(--color-border)] rounded px-2 py-1 text-xs text-[var(--color-text-muted)] truncate"/>
+                                <button onClick={handleCopyUrl} className={`px-3 py-1 text-xs rounded font-bold ${copySuccess === 'url' ? 'bg-[var(--color-green-win)] text-white' : 'bg-[var(--color-surface-hover)] text-[var(--color-text)] border border-[var(--color-border)]'}`}>{copySuccess === 'url' ? '!' : 'Copy'}</button>
+                            </div>
+                        </div>
+                    </div>
+                )}
+              </div>
+            </div>
+          );
+      };
+
+      // --- COMPONENT: HELP MODAL ---
+      const HelpModal = ({ onClose }) => {
+          return (
+            <div className="fixed inset-0 bg-black bg-opacity-70 flex items-center justify-center z-50 p-4">
+              <div className="bg-[var(--color-modal-bg)] rounded-lg shadow-xl p-6 w-full max-w-md text-[var(--color-text-muted)] relative">
+                <button onClick={onClose} className="absolute top-2 right-2 text-[var(--color-text-muted)] hover:text-[var(--color-text)]">✕</button>
+                <h2 className="text-2xl font-bold text-[var(--color-text)] mb-4">How to Play</h2>
+                <div className="space-y-3"><p>Guess the hidden equation in 6 tries.</p><p>Each guess must be a valid equation calculating to the target.</p></div>
+              </div>
+            </div>
+          );
+      };
+
+      // --- MAIN APP COMPONENT ---
+      const App = () => {
+        const [equationLength, setEquationLength] = useState(3);
+        const [targetEquation, setTargetEquation] = useState({ formula: '', result: 0 });
+        const [guesses, setGuesses] = useState([]);
+        const [currentGuess, setCurrentGuess] = useState('');
+        const [gameStatus, setGameStatus] = useState('PLAYING');
+        const [keyStatuses, setKeyStatuses] = useState({});
+        const [showHelp, setShowHelp] = useState(false);
+        const [showSettings, setShowSettings] = useState(false);
+        const [toastMessage, setToastMessage] = useState(null);
+        const [isRevealing, setIsRevealing] = useState(false);
+        const [isLoading, setIsRevealingLoading] = useState(true);
+        
+        // Non-persistent
+        const [score, setScore] = useState(0);
+        const [streak, setStreak] = useState(0);
+        const [theme, setTheme] = useState(themes[0]);
+        const [customColors, setCustomColors] = useState({});
+        const [maxGuesses, setMaxGuesses] = useState(DEFAULT_MAX_GUESSES);
+        const [deferredPrompt, setDeferredPrompt] = useState(null);
+
+        // Theme handling
+        useEffect(() => {
+            if (theme.id === 'custom') {
+                document.documentElement.removeAttribute('data-theme');
+                Object.entries(customColors).forEach(([key, value]) => {
+                    document.documentElement.style.setProperty(key, value);
+                });
+            } else {
+                document.documentElement.setAttribute('data-theme', theme.id);
+                const style = document.documentElement.style;
+                for (let i = style.length - 1; i >= 0; i--) {
+                    const prop = style[i];
+                    if (prop.startsWith('--color')) style.removeProperty(prop);
+                }
+            }
+        }, [theme, customColors]);
+
+        useEffect(() => {
+            const handler = (e) => { e.preventDefault(); setDeferredPrompt(e); };
+            window.addEventListener('beforeinstallprompt', handler);
+            return () => window.removeEventListener('beforeinstallprompt', handler);
+        }, []);
+
+        const handleInstallClick = async () => {
+            if (!deferredPrompt) return;
+            deferredPrompt.prompt();
+            const { outcome } = await deferredPrompt.userChoice;
+            if (outcome === 'accepted') setDeferredPrompt(null);
+        };
+
+        const showToast = useCallback((message) => {
+            setToastMessage(message);
+            setTimeout(() => setToastMessage(null), 3000);
+        }, []);
+
+        const startNewGame = useCallback(async (length) => {
+            setIsRevealingLoading(true);
+            setGameStatus('PLAYING');
+            setEquationLength(length);
+            setGuesses([]);
+            setCurrentGuess('');
+            setKeyStatuses({});
+            setIsRevealing(false);
+            
+            try {
+                const newEquation = await getNewEquation(length);
+                setTargetEquation(newEquation);
+            } catch (e) {
+                showToast("Error starting game");
+            } finally {
+                setIsRevealingLoading(false);
+            }
+        }, [showToast]);
+
+        useEffect(() => { startNewGame(3); }, []);
+
+        const getGuessStatuses = useCallback((guess) => {
+            const target = targetEquation.formula;
+            const statuses = Array(equationLength).fill('absent');
+            const targetChars = {};
+            if (!target || target.length !== equationLength) return statuses;
+            for (const char of target) targetChars[char] = (targetChars[char] || 0) + 1;
+            for (let i = 0; i < equationLength; i++) {
+                if (guess[i] === target[i]) { statuses[i] = 'correct'; targetChars[guess[i]]--; }
+            }
+            for (let i = 0; i < equationLength; i++) {
+                if (statuses[i] !== 'correct' && targetChars[guess[i]] > 0) { statuses[i] = 'present'; targetChars[guess[i]]--; }
+            }
+            return statuses;
+        }, [equationLength, targetEquation.formula]);
+        
+        const handleSubmit = useCallback(() => {
+            if (gameStatus !== 'PLAYING' || isRevealing || isLoading) return;
+            if (currentGuess.length !== equationLength) { showToast(`Must be ${equationLength} characters`); return; }
+            
+            // Validate Math
+            try {
+                const result = new Function(`return ${currentGuess}`)();
+                if (Math.abs(result - targetEquation.result) > 0.000001) { showToast(`Result must be ${targetEquation.result}`); return; }
+            } catch { showToast('Invalid calculation'); return; }
+            
+            setIsRevealing(true);
+            setTimeout(() => {
+                const newGuesses = [...guesses, currentGuess];
+                setGuesses(newGuesses);
+                
+                const newKeyStatuses = { ...keyStatuses };
+                const statuses = getGuessStatuses(currentGuess);
+                currentGuess.split('').forEach((char, i) => {
+                    if (statuses[i] === 'correct') newKeyStatuses[char] = 'correct';
+                    else if (statuses[i] === 'present' && newKeyStatuses[char] !== 'correct') newKeyStatuses[char] = 'present';
+                    else if (!newKeyStatuses[char]) newKeyStatuses[char] = 'absent';
+                });
+                setKeyStatuses(newKeyStatuses);
+                
+                setCurrentGuess('');
+                setIsRevealing(false);
+        
+                if (currentGuess === targetEquation.formula) {
+                    setGameStatus('WON');
+                    const newStreak = streak + 1;
+                    setStreak(newStreak);
+                    let basePoints = equationLength * 10 * (maxGuesses - newGuesses.length + 1);
+                    let bonus = (newStreak % 5 === 0) ? (newStreak / 5) * 500 : 0;
+                    setScore(s => s + basePoints + bonus);
+                    showToast(`Won! +${basePoints} pts` + (bonus ? ` (+${bonus} Bonus!)` : ` | Streak: ${newStreak} 🔥`));
+                } else if (newGuesses.length === maxGuesses) {
+                    setGameStatus('LOST');
+                    setStreak(0);
+                    showToast(`Lost! Answer: ${targetEquation.formula}`);
+                }
+            }, equationLength * 200);
+        }, [gameStatus, isRevealing, isLoading, currentGuess, equationLength, showToast, targetEquation, guesses, getGuessStatuses, keyStatuses, maxGuesses, streak]);
+
+        const handleKeyPress = useCallback((key) => {
+            if (gameStatus !== 'PLAYING' || isRevealing || isLoading) return;
+            if (key === 'Enter') handleSubmit();
+            else if (key === 'Backspace') setCurrentGuess(p => p.slice(0, -1));
+            else if (currentGuess.length < equationLength) setCurrentGuess(p => p + key);
+        }, [currentGuess.length, equationLength, gameStatus, isRevealing, isLoading, handleSubmit]);
+
+        useEffect(() => {
+            const listener = (e) => {
+                if (e.ctrlKey || e.metaKey || e.altKey || showHelp || showSettings) return;
+                const key = e.key;
+                if (key === 'Enter') handleKeyPress('Enter');
+                else if (key === 'Backspace') handleKeyPress('Backspace');
+                else if ("0123456789+-*/.".includes(key)) handleKeyPress(key);
+            };
+            window.addEventListener('keydown', listener);
+            return () => window.removeEventListener('keydown', listener);
+        }, [handleKeyPress, showHelp, showSettings]);
+
+        const handleShare = useCallback(() => {
+            const text = `Master Mathler - LG\nScore: ${score} 🏆\nStreak: ${streak} 🔥`;
+            if (navigator.share) navigator.share({ title: 'Master Mathler Stats', text }).catch(console.log);
+            else navigator.clipboard.writeText(text).then(() => showToast("Stats copied!"));
+        }, [score, streak, showToast]);
+
+        const getGameTitle = (len) => {
+            if (len >= 19) return "Master Mathler";
+            if (len > 12) return "Mathler +++";
+            if (len >= 6) return "Mathler+";
+            return "Mathler";
+        };
+
+        return (
+            <div className="relative flex flex-col h-screen max-h-screen items-center p-2 sm:p-4 bg-[var(--color-background)] text-[var(--color-text)] overflow-hidden">
+                <MathBackground />
+                {toastMessage && <div className="absolute top-10 bg-[var(--color-toast-bg)] text-white px-4 py-2 rounded shadow-lg z-50">{toastMessage}</div>}
+                
+                <div className="relative z-10 w-full flex flex-col h-full items-center max-w-lg">
+                    <header className="flex items-center justify-between w-full pb-2 border-b border-[var(--color-border)]">
+                        <h1 className="text-3xl font-bold truncate mr-2">{getGameTitle(equationLength)}</h1>
+                        <div className="flex gap-2">
+                            <button onClick={handleShare}>Share</button>
+                            <button onClick={() => setShowSettings(true)}>⚙️</button>
+                            <button onClick={() => setShowHelp(true)}>?</button>
+                        </div>
+                    </header>
+
+                    <div className="flex justify-between items-center w-full px-2 my-2">
+                        <div className="flex gap-2 font-bold">
+                            <span className="text-[var(--color-primary)]">Score: {score}</span>
+                            <span className="text-orange-500">🔥 {streak}</span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                            <label>Length:</label>
+                            <select value={equationLength} onChange={(e) => startNewGame(parseInt(e.target.value))} className="bg-[var(--color-surface)] rounded px-2 py-1">
+                                {Array.from({ length: 18 }, (_, i) => i + 3).map(l => <option key={l} value={l}>{l}</option>)}
+                            </select>
+                        </div>
+                    </div>
+                    
+                    <div className="flex flex-col flex-grow justify-center items-center w-full">
+                        <div className="my-4 text-center">
+                            <p className="text-[var(--color-text-muted)]">Find equation for</p>
+                            <p className="text-4xl font-bold text-[var(--color-cyan)]">{isLoading ? '...' : targetEquation.result}</p>
+                        </div>
+                        <GameBoard guesses={guesses} currentGuess={currentGuess} getGuessStatuses={getGuessStatuses} isRevealing={isRevealing} equationLength={equationLength} maxGuesses={maxGuesses} />
+                    </div>
+                    
+                    {(gameStatus === 'WON' || gameStatus === 'LOST') && (
+                        <div className="my-4 text-center">
+                            <p className={`text-2xl font-bold ${gameStatus === 'WON' ? 'text-[var(--color-green-win)]' : 'text-[var(--color-red-loss)]'}`}>{gameStatus === 'WON' ? 'Congrats!' : 'Get a job'}</p>
+                            <p>Answer: <span className="font-bold">{targetEquation.formula}</span></p>
+                            <button onClick={() => startNewGame(equationLength)} className="mt-2 px-4 py-2 bg-[var(--color-primary)] text-white rounded">New Game</button>
+                        </div>
+                    )}
+
+                    <Keyboard onKeyPress={handleKeyPress} statuses={keyStatuses} isLoading={isLoading} />
+                </div>
+                
+                {showHelp && <HelpModal onClose={() => setShowHelp(false)} />}
+                {showSettings && <SettingsModal onClose={() => setShowSettings(false)} currentTheme={theme} onThemeChange={setTheme} customColors={customColors} onCustomColorChange={setCustomColors} maxGuesses={maxGuesses} onMaxGuessesChange={setMaxGuesses} onNewGame={() => startNewGame(equationLength)} deferredPrompt={deferredPrompt} onInstall={handleInstallClick} onShareStats={handleShare} />}
+            </div>
+        );
+      };
+
+      const root = createRoot(document.getElementById('root'));
+      root.render(<App />);
+    </script>
+  </body>
+</html>
